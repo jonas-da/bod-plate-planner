@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>Bod Plate Planner</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: graph-paper workshop sheet — settings rail on the left, 3D room + options + cut sheets on the right. */
+:root {
+  --bg: #eef2f1;
+  --grid: rgba(42, 111, 151, 0.07);
+  --panel: #ffffff;
+  --ink: #1d2629;
+  --muted: #5b6a6f;
+  --line: #d3dbdb;
+  --accent: #2a6f97;      /* chalk-line blue */
+  --accent-soft: #dcebf3;
+  --accent-ink: #ffffff;
+  --wood: #c9a66b;
+  --good: #2e7d4f;
+  --good-soft: #def0e5;
+  --warn: #9a5b00;
+  --warn-soft: #fbecd2;
+  --scene: #e6ecea;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12191c; --grid: rgba(111, 179, 217, 0.05); --panel: #1a2428;
+    --ink: #e3eaec; --muted: #94a4a9; --line: #2c393e; --accent: #6fb3d9; --accent-soft: #1f3a49;
+    --accent-ink: #0d1a21; --wood: #b8955c; --good: #6cc48f; --good-soft: #193526; --warn: #e3a24a;
+    --warn-soft: #3a2a12; --scene: #172024; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12191c; --grid: rgba(111, 179, 217, 0.05); --panel: #1a2428;
+  --ink: #e3eaec; --muted: #94a4a9; --line: #2c393e; --accent: #6fb3d9; --accent-soft: #1f3a49;
+  --accent-ink: #0d1a21; --wood: #b8955c; --good: #6cc48f; --good-soft: #193526; --warn: #e3a24a;
+  --warn-soft: #3a2a12; --scene: #172024; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: var(--ink);
+  font: 14px/1.5 var(--f-body);
+}
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: 0.01em; }
+h1 { font-size: 1.6rem; font-weight: 700; }
+h2 { font-size: 1.15rem; font-weight: 600; }
+h3 { font-size: 0.95rem; font-weight: 600; }
+.num, td.n, .mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible, input:focus-visible, summary:focus-visible, textarea:focus-visible, select:focus-visible, tr:focus-visible, .piece-chip:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+
+.top {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 18px 8px;
+}
+.top p { margin: 0; color: var(--muted); flex: 1 1 320px; }
+.lang { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
+.lang select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
+.app {
+  display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 16px; align-items: start;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 8px 32px;
+}
+@media (max-width: 920px) { .app { grid-template-columns: minmax(0, 1fr); } }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+
+/* ---------- settings rail ---------- */
+.config { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+@media (max-width: 920px) { .config { position: static; max-height: none; } }
+.config > details { border-bottom: 1px solid var(--line); }
+.config > details:last-of-type { border-bottom: 0; }
+.config summary {
+  list-style: none; cursor: pointer; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center;
+  font-family: var(--f-display); font-weight: 600; font-size: 0.95rem;
+}
+.config summary::-webkit-details-marker { display: none; }
+.config summary::after { content: "+"; color: var(--muted); font-family: var(--f-mono); }
+.config details[open] > summary::after { content: "–"; }
+.fields { display: grid; gap: 10px; padding: 0 14px 14px; }
+.field { display: grid; gap: 3px; }
+.field label { font-size: 0.8rem; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.field label .sum { font-family: var(--f-mono); color: var(--ink); }
+.field input[type="text"], .field input[type="number"], textarea {
+  width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg);
+  color: var(--ink); font: 13px var(--f-mono);
+}
+.field input.bad { border-color: var(--warn); background: var(--warn-soft); }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 0.85rem; }
+.check input { margin-top: 3px; }
+.hint { font-size: 0.78rem; color: var(--muted); margin: 0; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn {
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 4px; padding: 6px 10px; font-size: 0.85rem;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.plate-type { border: 1px dashed var(--line); border-radius: 4px; padding: 8px; display: grid; gap: 8px; }
+
+/* ---------- main column ---------- */
+.main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.buy {
+  display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: flex-end; padding: 14px 16px;
+}
+.buy .big { font-family: var(--f-display); font-size: 2rem; font-weight: 700; line-height: 1.1; }
+.buy .big small { font-size: 1rem; color: var(--muted); font-weight: 500; }
+.stat { display: grid; gap: 2px; }
+.stat .v { font-family: var(--f-mono); font-size: 1.05rem; }
+.status { margin-left: auto; font-size: 0.8rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+.status.busy .dot { background: var(--warn); animation: pulse 0.8s infinite alternate; }
+@keyframes pulse { to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .status.busy .dot { animation: none; } }
+.warnings { display: grid; gap: 6px; }
+.warnings div { background: var(--warn-soft); color: var(--warn); border-radius: 4px; padding: 6px 10px; font-size: 0.85rem; }
+
+.viewer { position: relative; height: min(62vh, 620px); min-height: 360px; overflow: hidden; background: var(--scene); }
+.viewer canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.vtools {
+  position: absolute; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none;
+}
+.vtools > * { pointer-events: auto; }
+.vtools .btn { background: var(--panel); font-size: 0.8rem; padding: 4px 9px; }
+.vtools .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.legend { position: absolute; right: 10px; bottom: 10px; font-size: 0.75rem; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; }
+.pinfo {
+  position: absolute; left: 10px; bottom: 10px; max-width: min(420px, calc(100% - 20px)); background: var(--panel);
+  border: 1px solid var(--accent); border-radius: 4px; padding: 8px 10px; font-size: 0.85rem;
+}
+.pinfo b { font-family: var(--f-mono); }
+
+.options { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+td.n, th.n { text-align: right; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--accent-soft); }
+tbody tr[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.pill { display: inline-block; font-size: 0.7rem; font-weight: 600; padding: 1px 7px; border-radius: 99px; background: var(--good-soft); color: var(--good); margin-left: 6px; letter-spacing: 0.04em; }
+.sec-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; padding: 14px 16px 6px; }
+.sec-head p { margin: 0; color: var(--muted); font-size: 0.85rem; }
+
+.sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; padding: 8px 16px 16px; }
+.sheet { border: 1px solid var(--line); border-radius: var(--r); padding: 10px; display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; background: var(--bg); }
+.sheet.hit { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.sheet header { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.sheet header .mono { font-size: 0.75rem; color: var(--muted); }
+.sheet svg { width: 100%; height: auto; display: block; }
+.sheet ol { margin: 0; padding-left: 18px; font-size: 0.8rem; display: grid; gap: 4px; }
+.sheet ol li::marker { color: var(--muted); font-family: var(--f-mono); }
+.piece-chip { font-family: var(--f-mono); font-weight: 500; border: 0; padding: 0 4px; border-radius: 3px; color: #1d2629; }
+.where { color: var(--muted); }
+.notes { padding: 4px 16px 16px; color: var(--muted); font-size: 0.85rem; }
+.notes ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.svg-label { font-family: var(--f-mono); fill: #1d2629; }
+.svg-plate { fill: var(--panel); stroke: var(--muted); stroke-width: 0.6; }
+.svg-waste { fill: url(#hatch); }
+.hatch-line { stroke: var(--muted); stroke-width: 0.6; opacity: 0.5; }
+</style>
+
+<header class="top">
+  <h1 data-i18n="h1">Plateplan for boden</h1>
+  <p data-i18n="subtitle"></p>
+  <div class="lang"><label for="lang" data-i18n="language">Språk</label><select id="lang"></select></div>
+</header>
+
+<div class="app">
+  <aside class="config panel" data-i18n-aria="cfgAria">
+    <details open id="d-walls">
+      <summary data-i18n="sumWalls"></summary>
+      <div class="fields">
+        <p class="hint" data-i18n="hintWalls"></p>
+        <div class="field"><label for="wA"><span data-i18n="lblA"></span> <span class="sum" id="sA"></span></label><input type="text" id="wA" inputmode="decimal"></div>
+        <div class="field"><label for="wB"><span data-i18n="lblB"></span> <span class="sum" id="sB"></span></label><input type="text" id="wB" inputmode="decimal"></div>
+        <div class="field"><label for="wC"><span data-i18n="lblC"></span> <span class="sum" id="sC"></span></label><input type="text" id="wC" inputmode="decimal"></div>
+        <div class="field"><label for="wD"><span data-i18n="lblD"></span> <span class="sum" id="sD"></span></label><input type="text" id="wD" inputmode="decimal"></div>
+        <div class="row2">
+          <div class="field"><label for="hD" data-i18n="lblHD"></label><input type="number" id="hD" step="0.1" inputmode="decimal"></div>
+          <div class="field"><label for="hC" data-i18n="lblHC"></label><input type="number" id="hC" step="0.1" inputmode="decimal"></div>
+        </div>
+      </div>
+    </details>
+    <details open id="d-roof">
+      <summary data-i18n="sumRoof"></summary>
+      <div class="fields">
+        <p class="hint" data-i18n="hintRoof"></p>
+        <div class="field"><label for="rA"><span data-i18n="lblRA"></span> <span class="sum" id="srA"></span></label><input type="text" id="rA" inputmode="decimal"></div>
+        <div class="field"><label for="rB"><span data-i18n="lblRB"></span> <span class="sum" id="srB"></span></label><input type="text" id="rB" inputmode="decimal"></div>
+      </div>
+    </details>
+    <details id="d-plates">
+      <summary data-i18n="sumPlates"></summary>
+      <div class="fields">
+        <div class="plate-type">
+          <div class="label" data-i18n="widePlate"></div>
+          <div class="row2">
+            <div class="field"><label for="bigCover" data-i18n="covers"></label><input type="number" id="bigCover" step="0.1"></div>
+            <div class="field"><label for="bigLen" data-i18n="length"></label><input type="number" id="bigLen" step="0.1"></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="bigWidth" data-i18n="fullWidth"></label><input type="number" id="bigWidth" step="0.1"></div>
+            <div class="field"><label for="bigPrice" data-i18n="priceEach"></label><input type="number" id="bigPrice" step="1" data-i18n-ph="phBig"></div>
+          </div>
+        </div>
+        <div class="plate-type">
+          <div class="label" data-i18n="narrowPlate"></div>
+          <div class="row2">
+            <div class="field"><label for="smallCover" data-i18n="covers"></label><input type="number" id="smallCover" step="0.1"></div>
+            <div class="field"><label for="smallLen" data-i18n="length"></label><input type="number" id="smallLen" step="0.1"></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="smallWidth" data-i18n="fullWidth"></label><input type="number" id="smallWidth" step="0.1"></div>
+            <div class="field"><label for="smallPrice" data-i18n="priceEach"></label><input type="number" id="smallPrice" step="1" data-i18n-ph="phSmall"></div>
+          </div>
+        </div>
+        <p class="hint" data-i18n="hintPlates"></p>
+        <div class="field"><label for="kg" data-i18n="weight"></label><input type="number" id="kg" step="0.1"></div>
+      </div>
+    </details>
+    <details id="d-rules">
+      <summary data-i18n="sumRules"></summary>
+      <div class="fields">
+        <div class="row2">
+          <div class="field"><label for="pole" data-i18n="poleWidth"></label><input type="number" id="pole" step="0.1"></div>
+          <div class="field"><label for="tol" data-i18n="tolerance"></label><input type="number" id="tol" step="0.1"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="clear" data-i18n="clearance"></label><input type="number" id="clear" step="0.1"></div>
+          <div class="field"><label for="kerf" data-i18n="kerf"></label><input type="number" id="kerf" step="0.05"></div>
+        </div>
+        <div class="field"><label for="thick" data-i18n="thickness"></label><input type="number" id="thick" step="0.1"></div>
+        <label class="check"><input type="checkbox" id="ceilFirst"> <span data-i18n="ceilFirst"></span></label>
+        <label class="check"><input type="checkbox" id="stagger"> <span data-i18n="stagger"></span></label>
+        <label class="check"><input type="checkbox" id="shortButt"> <span data-i18n="shortButt"></span></label>
+      </div>
+    </details>
+    <details id="d-save">
+      <summary data-i18n="sumSave"></summary>
+      <div class="fields">
+        <p class="hint" data-i18n="hintSave"></p>
+        <textarea id="cfgText" rows="5" data-i18n-aria="cfgTextAria"></textarea>
+        <div class="btns">
+          <button class="btn" id="copyCfg" type="button" data-i18n="copyCfg"></button>
+          <button class="btn" id="loadCfg" type="button" data-i18n="loadCfg"></button>
+          <button class="btn" id="resetCfg" type="button" data-i18n="resetCfg"></button>
+        </div>
+        <p class="hint" id="saveMsg" aria-live="polite"></p>
+      </div>
+    </details>
+  </aside>
+
+  <main class="main">
+    <section class="panel buy" aria-live="polite">
+      <div class="stat"><span class="label" data-i18n="buy"></span><span class="big" id="buyBig">…</span></div>
+      <div class="stat"><span class="label" data-i18n="boughtUsed"></span><span class="v" id="buyArea">–</span></div>
+      <div class="stat"><span class="label" data-i18n="waste"></span><span class="v" id="buyWaste">–</span></div>
+      <div class="stat"><span class="label" data-i18n="cost"></span><span class="v" id="buyCost">–</span></div>
+      <div class="stat"><span class="label" data-i18n="heaviest"></span><span class="v" id="buyKg">–</span></div>
+      <div class="status" id="status"><span class="dot"></span><span id="statusText"></span></div>
+    </section>
+    <div class="warnings" id="warnings"></div>
+
+    <section class="panel viewer" id="viewer" data-i18n-aria="viewerAria">
+      <div class="vtools">
+        <button class="btn" type="button" id="vWalls" data-i18n="vWalls"></button>
+        <button class="btn" type="button" id="vCeil" data-i18n="vCeil"></button>
+        <button class="btn" type="button" id="vTop" data-i18n="vTop"></button>
+        <button class="btn" type="button" id="tPoles" aria-pressed="true" data-i18n="tPoles"></button>
+        <button class="btn" type="button" id="tLabels" aria-pressed="true" data-i18n="tLabels"></button>
+        <button class="btn" type="button" id="tCeil" aria-pressed="true" data-i18n="tCeil"></button>
+      </div>
+      <div class="pinfo" id="pinfo" hidden></div>
+      <div class="legend" data-i18n="legend"></div>
+    </section>
+
+    <section class="panel">
+      <div class="sec-head"><h2 data-i18n="whichHead"></h2><p data-i18n="whichSub"></p></div>
+      <div class="options"><table>
+        <thead><tr><th data-i18n="thOption"></th><th class="n" data-i18n="thPlates"></th><th class="n" data-i18n="thBought"></th><th class="n" data-i18n="thWaste"></th><th class="n" data-i18n="thCost"></th><th class="n" data-i18n="thLift"></th><th class="n" data-i18n="thPieces"></th></tr></thead>
+        <tbody id="optRows"></tbody>
+      </table></div>
+    </section>
+
+    <section class="panel">
+      <div class="sec-head"><h2 data-i18n="cutHead"></h2><p id="cutIntro" data-i18n="cutIntro"></p></div>
+      <div class="sheets" id="sheets"></div>
+      <div class="notes">
+        <strong data-i18n="notesHead"></strong>
+        <ul>
+          <li data-i18n="note1"></li>
+          <li data-i18n="note2"></li>
+          <li data-i18n="note3"></li>
+          <li data-i18n="note4"></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="4" class="hatch-line"></line>
+    </pattern>
+  </defs>
+</svg>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { DEFAULT_CONFIG, SCENARIOS, roomDims, heightAt, rafters, studs, optimizeAll } from './src/optimizer.js';
+import { I18N, LANGS } from './src/i18n.js';
+
+const $ = (id) => document.getElementById(id);
+const STORE = 'bod-plate-planner-v1';
+
+// ---------------- language ----------------
+const LANGKEY = 'bod-plate-planner-lang';
+let lang = 'no';
+try { const l = localStorage.getItem(LANGKEY); if (l && I18N[l]) lang = l; } catch (e) { /* storage unavailable */ }
+const langInfo = () => LANGS.find((x) => x.code === lang);
+let nf1, nf0;
+function setFormats() {
+  nf1 = new Intl.NumberFormat(langInfo().locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  nf0 = new Intl.NumberFormat(langInfo().locale, { maximumFractionDigits: 0 });
+}
+setFormats();
+const f1 = (v) => nf1.format(v);
+const t = (key, p = {}) => String(I18N[lang][key] ?? I18N.en[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => (p[k] ?? ''));
+function applyStatic() {
+  document.documentElement.lang = langInfo().html;
+  document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
+  document.querySelectorAll('[data-i18n-aria]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
+}
+const langSel = $('lang');
+for (const l of LANGS) { const o = document.createElement('option'); o.value = l.code; o.textContent = l.name; langSel.append(o); }
+langSel.value = lang;
+langSel.addEventListener('change', () => {
+  lang = langSel.value;
+  try { localStorage.setItem(LANGKEY, lang); } catch (e) { /* ignore */ }
+  setFormats(); applyStatic(); updateSums(); setStatus(statusBusy, statusKey); $('saveMsg').textContent = '';
+  if (results) { renderOptions(); renderSelected(); }
+});
+applyStatic();
+// On phones, start with the settings folded so the result and 3D view are near the top.
+if (matchMedia('(max-width: 920px)').matches) document.querySelectorAll('.config details[open]').forEach((d) => { d.open = false; });
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+// ---------------- config ----------------
+let cfg = clone(DEFAULT_CONFIG);
+try { const s = localStorage.getItem(STORE); if (s) cfg = mergeCfg(JSON.parse(s)); } catch (e) { /* storage unavailable */ }
+
+function mergeCfg(o) {
+  const c = clone(DEFAULT_CONFIG);
+  if (!o || typeof o !== 'object') return c;
+  for (const k of Object.keys(c)) {
+    if (k === 'walls') for (const w of 'ABCD') { if (Array.isArray(o.walls?.[w])) c.walls[w] = o.walls[w].map(Number); }
+    else if (k === 'stock') for (const t of ['big', 'small']) Object.assign(c.stock[t], o.stock?.[t] || {});
+    else if (o[k] !== undefined) c[k] = o[k];
+  }
+  return c;
+}
+
+const listFields = { wA: ['walls', 'A'], wB: ['walls', 'B'], wC: ['walls', 'C'], wD: ['walls', 'D'], rA: ['raftersAtA'], rB: ['raftersAtB'] };
+const numFields = {
+  hD: ['heightD'], hC: ['heightC'], pole: ['pole'], tol: ['tolerance'], clear: ['clearance'], kerf: ['kerf'], thick: ['thickness'], kg: ['kgPerM2'],
+  bigCover: ['stock', 'big', 'cover'], bigLen: ['stock', 'big', 'length'], bigWidth: ['stock', 'big', 'width'], bigPrice: ['stock', 'big', 'price'],
+  smallCover: ['stock', 'small', 'cover'], smallLen: ['stock', 'small', 'length'], smallWidth: ['stock', 'small', 'width'], smallPrice: ['stock', 'small', 'price'],
+};
+const boolFields = { ceilFirst: ['ceilingFirst'], stagger: ['stagger'], shortButt: ['shortWallsButt'] };
+const getP = (o, p) => p.reduce((a, k) => a[k], o);
+const setP = (o, p, v) => { const last = p[p.length - 1]; p.slice(0, -1).reduce((a, k) => a[k], o)[last] = v; };
+const parseList = (s) => {
+  // "60,5" (comma between digits) is a decimal comma; ", " ";" or spaces separate values
+  const parts = s.replace(/(\d),(\d)/g, '$1.$2').split(/[,;\s]+/).filter(Boolean);
+  const nums = parts.map(Number);
+  return parts.length && nums.every((n) => Number.isFinite(n) && n > 0) ? nums : null;
+};
+
+function fillForm() {
+  for (const [id, p] of Object.entries(listFields)) $(id).value = getP(cfg, p).join(', ');
+  for (const [id, p] of Object.entries(numFields)) { const v = getP(cfg, p); $(id).value = v == null ? '' : v; }
+  for (const [id, p] of Object.entries(boolFields)) $(id).checked = !!getP(cfg, p);
+  updateSums();
+}
+function updateSums() {
+  const s = (a) => { const v = Math.round(a.reduce((x, y) => x + y, 0) * 10) / 10; return (Number.isInteger(v) ? nf0.format(v) : f1(v)) + ' cm'; };
+  $('sA').textContent = s(cfg.walls.A); $('sB').textContent = s(cfg.walls.B);
+  $('sC').textContent = s(cfg.walls.C); $('sD').textContent = s(cfg.walls.D);
+  $('srA').textContent = s(cfg.raftersAtA); $('srB').textContent = s(cfg.raftersAtB);
+}
+function readForm() {
+  const next = clone(cfg);
+  let ok = true;
+  for (const [id, p] of Object.entries(listFields)) {
+    const v = parseList($(id).value);
+    $(id).classList.toggle('bad', !v);
+    if (v) setP(next, p, v); else ok = false;
+  }
+  for (const [id, p] of Object.entries(numFields)) {
+    const raw = $(id).value.trim();
+    const isPrice = id.endsWith('Price');
+    const v = raw === '' ? null : Number(raw);
+    const good = isPrice ? (v === null || (Number.isFinite(v) && v >= 0)) : (Number.isFinite(v) && v >= 0);
+    $(id).classList.toggle('bad', !good);
+    if (good) setP(next, p, v); else ok = false;
+  }
+  for (const [id, p] of Object.entries(boolFields)) setP(next, p, $(id).checked);
+  if (next.stock.big.cover <= 0 || next.stock.small.cover <= 0 || next.stock.big.length <= 0 || next.stock.small.length <= 0) ok = false;
+  return ok ? next : null;
+}
+function saveCfg() {
+  try { localStorage.setItem(STORE, JSON.stringify(cfg)); } catch (e) { /* ignore */ }
+  $('cfgText').value = JSON.stringify(cfg);
+}
+
+let debounce;
+document.querySelector('.config').addEventListener('input', (e) => {
+  if (e.target.id === 'cfgText') return;
+  clearTimeout(debounce);
+  debounce = setTimeout(() => {
+    const next = readForm();
+    if (!next) { setStatus(false, 'checkField'); return; }
+    cfg = next; updateSums(); saveCfg(); compute();
+  }, 300);
+});
+$('copyCfg').addEventListener('click', () => {
+  const ta = $('cfgText'); ta.value = JSON.stringify(cfg);
+  const manual = () => { ta.select(); $('saveMsg').textContent = t('msgSelected'); };
+  try { navigator.clipboard.writeText(ta.value).then(() => { $('saveMsg').textContent = t('msgCopied'); }, manual); }
+  catch (e) { manual(); }
+});
+$('loadCfg').addEventListener('click', () => {
+  try { cfg = mergeCfg(JSON.parse($('cfgText').value)); fillForm(); saveCfg(); compute(); $('saveMsg').textContent = t('msgLoaded'); }
+  catch (e) { $('saveMsg').textContent = t('msgBad'); }
+});
+$('resetCfg').addEventListener('click', () => { cfg = clone(DEFAULT_CONFIG); fillForm(); saveCfg(); compute(); $('saveMsg').textContent = t('msgReset'); });
+
+// ---------------- compute (worker with main-thread fallback) ----------------
+let results = null, selKey = null, selPiece = null, reqId = 0, worker = null;
+try {
+  worker = new Worker(new URL('./src/worker.js', import.meta.url), { type: 'module' });
+  worker.onmessage = (e) => { if (e.data.id === reqId) e.data.error ? fail(e.data.error) : onResults(e.data.results); };
+  worker.onerror = () => { worker = null; compute(); };
+} catch (e) { worker = null; }
+
+let statusBusy = true, statusKey = 'calculating';
+function setStatus(busy, key) { statusBusy = busy; statusKey = key; $('status').classList.toggle('busy', busy); $('statusText').textContent = t(key); }
+function fail(msg) { setStatus(false, 'couldNot'); showWarnings([msg]); }
+function compute() {
+  setStatus(true, 'calculating');
+  reqId++;
+  if (worker) { worker.postMessage({ id: reqId, cfg }); return; }
+  const id = reqId;
+  setTimeout(() => { if (id !== reqId) return; try { onResults(optimizeAll(cfg)); } catch (e) { fail(String(e.message || e)); } }, 30);
+}
+
+function bestKey(rs) {
+  let best = null;
+  for (const r of rs) {
+    const k = [r.unplaced.length, r.cost ?? r.bought, r.plates.length, r.pieces.length];
+    if (!best || lexLess(k, best.k)) best = { k, key: r.scenario.key };
+  }
+  return best.key;
+}
+function lexLess(a, b) { for (let i = 0; i < a.length; i++) { if (a[i] < b[i] - 1e-9) return true; if (a[i] > b[i] + 1e-9) return false; } return false; }
+
+function onResults(rs) {
+  results = rs;
+  results.forEach(numberPlates);
+  if (!selKey || !results.find((r) => r.scenario.key === selKey)) selKey = bestKey(results);
+  selPiece = null;
+  setStatus(false, 'upToDate');
+  renderOptions(); renderSelected();
+}
+
+const PAL = (i) => `hsl(${Math.round((i * 137.5 + 28) % 360)}, 55%, 66%)`;
+function numberPlates(r) {
+  const surfOrder = { A: 0, B: 1, C: 2, D: 3, R: 4 };
+  r.plates.sort((a, b) => (a.type === b.type ? 0 : a.type === 'big' ? -1 : 1)
+    || surfOrder[firstPiece(a).surface] - surfOrder[firstPiece(b).surface] || firstPiece(a).id.localeCompare(firstPiece(b).id));
+  r.pieceMap = {};
+  r.plates.forEach((pl, i) => {
+    pl.no = i + 1; pl.color = PAL(i);
+    for (const c of pl.columns) for (const it of c.items) r.pieceMap[it.piece.id] = { plate: pl, col: c, item: it, piece: it.piece };
+  });
+}
+function firstPiece(pl) { return pl.columns[0].items[0].piece; }
+const current = () => results && results.find((r) => r.scenario.key === selKey);
+
+// ---------------- summary + options ----------------
+function buyText(r) {
+  const parts = [];
+  if (r.byType.big) parts.push(`${r.byType.big} × ${cfg.stock.big.cover >= 100 ? '120' : f1(cfg.stock.big.cover)}`);
+  if (r.byType.small) parts.push(`${r.byType.small} × ${cfg.stock.small.cover <= 70 ? '60' : f1(cfg.stock.small.cover)}`);
+  return parts.join(' + ') || '0';
+}
+const money = (v) => v == null ? '–' : nf0.format(Math.round(v)) + ' kr';
+const pct = (v) => f1(v * 100) + (lang === 'en' ? '%' : ' %');
+function showWarnings(ws) {
+  $('warnings').innerHTML = '';
+  for (const w of ws) { const d = document.createElement('div'); d.textContent = typeof w === 'string' ? w : t('w_' + w.code, w); $('warnings').append(d); }
+}
+
+function renderOptions() {
+  const best = bestKey(results);
+  const tb = $('optRows'); tb.innerHTML = '';
+  for (const r of results) {
+    const tr = document.createElement('tr');
+    tr.tabIndex = 0; tr.setAttribute('aria-selected', String(r.scenario.key === selKey));
+    const ceilW = Math.max(0, ...r.pieces.filter((p) => p.surface === 'R').map((p) => p.w));
+    tr.innerHTML = `<td>${t('sc_' + r.scenario.key)}${r.scenario.key === best ? `<span class="pill">${t('best')}</span>` : ''}</td>
+      <td class="n">${buyText(r)}</td><td class="n">${f1(r.bought)}</td><td class="n">${pct(r.waste)}</td>
+      <td class="n">${money(r.cost)}</td><td class="n">${f1(r.maxCeilKg)} kg · ${f1(ceilW)} ${t('wide')}</td><td class="n">${r.pieces.length}</td>`;
+    const pick = () => { selKey = r.scenario.key; selPiece = null; renderOptions(); renderSelected(); };
+    tr.addEventListener('click', pick);
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    tb.append(tr);
+  }
+}
+
+function renderSelected() {
+  const r = current(); if (!r) return;
+  $('buyBig').innerHTML = `${buyText(r)} <small>${t('plates')}</small>`;
+  $('buyArea').textContent = `${f1(r.bought)} / ${f1(r.used)} m²`;
+  $('buyWaste').textContent = pct(r.waste);
+  $('buyCost').textContent = r.cost == null ? t('addPrices') : money(r.cost);
+  $('buyKg').textContent = `${f1(r.maxCeilKg)} kg`;
+  showWarnings(r.warnings || []);
+  renderSheets(r);
+  buildScene(r);
+  showInfo(null);
+}
+
+// ---------------- cut sheets ----------------
+function whereText(p) {
+  if (p.surface === 'R') return t('whereCeil', { r: p.row + 1, y0: f1(p.y0), y1: f1(p.y1), x0: f1(p.x0), x1: f1(p.x1) });
+  const from = p.surface === 'A' || p.surface === 'B' ? 'D' : 'A';
+  return t('whereWall', { w: p.surface, s0: f1(p.s0), s1: f1(p.s1), f: from });
+}
+function sizeText(p) {
+  return p.angled ? `${f1(p.w)} × ${f1(p.hL)}→${f1(p.hR)}` : `${f1(p.w)} × ${f1(p.h)}`;
+}
+function renderSheets(r) {
+  const box = $('sheets'); box.innerHTML = '';
+  const NS = 'http://www.w3.org/2000/svg';
+  for (const pl of r.plates) {
+    const card = document.createElement('article'); card.className = 'sheet'; card.id = 'sheet-' + pl.no;
+    const st = cfg.stock[pl.type];
+    card.innerHTML = `<header><h3>${t('plateN', { n: pl.no, t: pl.type === 'big' ? '120' : '60' })}</h3><span class="mono">${st.name || ''}</span></header>`;
+    const W = pl.cover, L = pl.length;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `-1 -1 ${W + 2} ${L + 2}`);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', t('svgAria', { n: pl.no }));
+    let s = `<rect x="0" y="0" width="${W}" height="${L}" class="svg-plate"></rect><rect x="0" y="0" width="${W}" height="${L}" class="svg-waste"></rect>`;
+    for (const c of pl.columns) for (const it of c.items) {
+      const p = it.piece;
+      // drawn with the plate's bottom end at the bottom; y measured from the bottom
+      const yb = L - it.y; const yt = yb - p.h;
+      const tL = yb - p.hL, tR = yb - p.hR;
+      s += `<polygon points="${c.x},${tL} ${c.x + p.w},${tR} ${c.x + p.w},${yb} ${c.x},${yb}" fill="${pl.color}" stroke="#1d2629" stroke-width="0.5" data-piece="${p.id}" style="cursor:pointer"></polygon>`;
+      const cx = c.x + p.w / 2, cy = (yt + yb) / 2;
+      const fs = Math.min(18, Math.max(6, Math.min(p.w, p.h) / 3));
+      const rot = p.w < 22 && p.h > 40 ? ` transform="rotate(-90 ${cx} ${cy})"` : '';
+      s += `<text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="middle" class="svg-label"${rot} pointer-events="none">${p.id}</text>`;
+    }
+    svg.innerHTML = s;
+    svg.addEventListener('click', (e) => { const id = e.target.getAttribute && e.target.getAttribute('data-piece'); if (id) selectPiece(id, false); });
+    card.append(svg);
+    const ol = document.createElement('ol');
+    pl.columns.forEach((c, ci) => {
+      const ripped = Math.abs(c.w - W) > 0.05 || pl.columns.length > 1;
+      const li = document.createElement('li');
+      let html = ripped ? t('rip', { w: f1(c.w) }) + (c.x > 0.05 ? t('ripFrom', { x: f1(c.x) }) : '') + '.' : t('fullWidthStep');
+      const parts = c.items.map((it) => {
+        const p = it.piece;
+        const narrower = p.w < c.w - 0.05 ? ' ' + t('ripTo', { w: f1(p.w) }) : '';
+        const ang = p.angled ? ', ' + t('angledTop', { a: f1(p.hL), b: f1(p.hR) }) : '';
+        return `<button class="piece-chip" type="button" data-piece="${p.id}" style="background:${pl.color}">${p.id}</button> ${t('long', { h: f1(p.h) })}${narrower}${ang}`;
+      });
+      html += ` ${t('cut')} ` + parts.join('; ') + '.';
+      li.innerHTML = html;
+      ol.append(li);
+    });
+    const used = pl.columns.reduce((a, c) => a + c.items.reduce((b, it) => b + it.piece.area, 0), 0);
+    const li = document.createElement('li');
+    li.className = 'where';
+    li.textContent = t('offcut', { p: nf0.format(100 - used / (W * L) * 100) });
+    ol.append(li);
+    ol.addEventListener('click', (e) => { const id = e.target.dataset && e.target.dataset.piece; if (id) selectPiece(id, false); });
+    const right = document.createElement('div'); right.append(ol);
+    card.append(right);
+    box.append(card);
+  }
+}
+
+// ---------------- 3D ----------------
+const host = $('viewer');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+host.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 5, 5000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.12; controls.minDistance = 80; controls.maxDistance = 2000;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f8c, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(300, 600, 200); scene.add(sun);
+const under = new THREE.DirectionalLight(0xffffff, 0.9); under.position.set(-200, -600, -150); scene.add(under);
+let root = new THREE.Group(); scene.add(root);
+let groups = {}; let pickables = []; let labelSprites = []; let dims = { W: 251, L: 333 };
+const show = { poles: true, labels: true, ceil: true };
+
+function sceneColors() {
+  const cs = getComputedStyle(document.documentElement);
+  scene.background = new THREE.Color(cs.getPropertyValue('--scene').trim() || '#e6ecea');
+}
+sceneColors();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', sceneColors);
+new MutationObserver(sceneColors).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+const V = (x, y, z) => new THREE.Vector3(x - dims.W / 2, z, y - dims.L / 2); // room -> three
+
+// slab from 4 face corners (room coords) pushed along normal by t
+function slab(c, n, t) {
+  const a = c.map((p) => V(...p));
+  const off = V(n[0] * t + dims.W / 2, n[1] * t + dims.L / 2, n[2] * t);
+  const b = a.map((p) => p.clone().add(off));
+  const quads = [[a[0], a[1], a[2], a[3]], [b[3], b[2], b[1], b[0]], [a[0], b[0], b[1], a[1]], [a[1], b[1], b[2], a[2]], [a[2], b[2], b[3], a[3]], [a[3], b[3], b[0], a[0]]];
+  const pos = [];
+  for (const [p, q, r, s] of quads) for (const v of [p, q, r, p, r, s]) pos.push(v.x, v.y, v.z);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+function box(x0, x1, y0, y1, z0, z1) { // axis-aligned in room coords
+  return slab([[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], [0, 0, 1], z1 - z0);
+}
+const labelCache = new Map();
+function labelTex(text) {
+  if (labelCache.has(text)) return labelCache.get(text);
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64;
+  const g = cv.getContext('2d');
+  g.fillStyle = 'rgba(255,255,255,0.88)'; g.beginPath(); g.roundRect(4, 8, 120, 48, 10); g.fill();
+  g.fillStyle = '#1d2629'; g.font = '600 30px "IBM Plex Mono", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 64, 33);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  labelCache.set(text, tex); return tex;
+}
+function disposeTree(o) { o.traverse((m) => { if (m.geometry) m.geometry.dispose(); if (m.material) [].concat(m.material).forEach((x) => x.dispose()); }); }
+
+let firstBuild = true;
+function buildScene(r) {
+  disposeTree(root); scene.remove(root); root = new THREE.Group(); scene.add(root);
+  dims = roomDims(cfg); const { W, L } = dims;
+  groups = {}; pickables = []; labelSprites = [];
+  for (const k of ['A', 'B', 'C', 'D', 'R', 'floor']) { groups[k] = new THREE.Group(); groups[k].userData.key = k; root.add(groups[k]); }
+  const t = cfg.thickness, pole = cfg.pole, depth = 9.8, h = (x) => heightAt(cfg, x);
+  const woodMat = () => new THREE.MeshStandardMaterial({ color: 0xc9a66b, roughness: 0.85, transparent: true });
+  const lineMat = () => new THREE.LineBasicMaterial({ color: 0x1d2629, transparent: true, opacity: 0.55 });
+
+  // floor
+  const fl = new THREE.Mesh(box(0, W, 0, L, -2, 0), new THREE.MeshStandardMaterial({ color: 0x9aa7a3, roughness: 1, transparent: true }));
+  groups.floor.add(fl);
+
+  // poles
+  const poleGroup = (k) => { const g = new THREE.Group(); g.userData.poles = true; groups[k].add(g); return g; };
+  const addStud = (g, k, s) => {
+    const half = pole / 2;
+    if (k === 'A') g.add(new THREE.Mesh(box(s - half, s + half, -depth, 0, 0, h(s)), woodMat()));
+    if (k === 'B') g.add(new THREE.Mesh(box(s - half, s + half, L, L + depth, 0, h(s)), woodMat()));
+    if (k === 'C') g.add(new THREE.Mesh(box(W, W + depth, s - half, s + half, 0, h(W)), woodMat()));
+    if (k === 'D') g.add(new THREE.Mesh(box(-depth, 0, s - half, s + half, 0, h(0)), woodMat()));
+  };
+  for (const k of ['A', 'B', 'C', 'D']) {
+    const g = poleGroup(k);
+    const len = cfg.walls[k].reduce((a, b) => a + b, 0);
+    for (const s of studs(cfg, k)) addStud(g, k, s);
+    addStud(g, k, pole / 2); addStud(g, k, len - pole / 2);
+  }
+  // door marker on wall D
+  const dEnd = cfg.walls.D.reduce((a, b) => a + b, 0);
+  if (dEnd < L - 5) {
+    const pts = [V(0.2, dEnd + 2, 0), V(0.2, dEnd + 2, 205), V(0.2, L - 2, 205), V(0.2, L - 2, 0)];
+    const door = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: 0x2a6f97, dashSize: 6, gapSize: 4, transparent: true }));
+    door.computeLineDistances(); groups.D.add(door);
+  }
+  // rafters
+  const rg = poleGroup('R');
+  for (const rf of rafters(cfg)) {
+    const geo = slab([[rf.xA - pole / 2, 0, h(rf.xA)], [rf.xA + pole / 2, 0, h(rf.xA)], [rf.xB + pole / 2, L, h(rf.xB)], [rf.xB - pole / 2, L, h(rf.xB)]], [0, 0, 1], 15);
+    rg.add(new THREE.Mesh(geo, woodMat()));
+  }
+
+  // plate pieces
+  for (const p of r.pieces) {
+    const info = r.pieceMap[p.id]; if (!info) continue;
+    let corners, n;
+    if (p.surface === 'A') { corners = [[p.s0, 0, p.z0], [p.s1, 0, p.z0], [p.s1, 0, p.z0 + p.hR], [p.s0, 0, p.z0 + p.hL]]; n = [0, 1, 0]; }
+    if (p.surface === 'B') { corners = [[p.s0, L, p.z0], [p.s1, L, p.z0], [p.s1, L, p.z0 + p.hR], [p.s0, L, p.z0 + p.hL]]; n = [0, -1, 0]; }
+    if (p.surface === 'C') { corners = [[W, p.s0, p.z0], [W, p.s1, p.z0], [W, p.s1, p.z0 + p.hR], [W, p.s0, p.z0 + p.hL]]; n = [-1, 0, 0]; }
+    if (p.surface === 'D') { corners = [[0, p.s0, p.z0], [0, p.s1, p.z0], [0, p.s1, p.z0 + p.hR], [0, p.s0, p.z0 + p.hL]]; n = [1, 0, 0]; }
+    if (p.surface === 'R') { corners = [[p.x0, p.y0, h(p.x0)], [p.x1, p.y0, h(p.x1)], [p.x1, p.y1, h(p.x1)], [p.x0, p.y1, h(p.x0)]]; n = [0, 0, -1]; }
+    const geo = slab(corners, n, t);
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(info.plate.color), roughness: 0.8, transparent: true, emissive: 0x000000 });
+    const mesh = new THREE.Mesh(geo, mat); mesh.userData.piece = p.id;
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), lineMat());
+    groups[p.surface].add(mesh, edges); pickables.push(mesh);
+    // label at centre, pushed into the room
+    const c = corners.reduce((a, q) => [a[0] + q[0] / 4, a[1] + q[1] / 4, a[2] + q[2] / 4], [0, 0, 0]);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(p.id), depthTest: false, transparent: true }));
+    sp.position.copy(V(c[0] + n[0] * 4, c[1] + n[1] * 4, c[2] + n[2] * 4));
+    sp.scale.set(26, 13, 1); sp.renderOrder = 10; sp.visible = show.labels;
+    groups[p.surface].add(sp); labelSprites.push(sp);
+  }
+  applyToggles();
+  if (firstBuild) { viewPreset('walls'); firstBuild = false; }
+}
+
+function viewPreset(which) {
+  const { W, L } = dims; const midH = (cfg.heightD + cfg.heightC) / 2;
+  if (which === 'walls') { camera.position.copy(V(-W * 0.9, -L * 0.75, midH * 2.4)); controls.target.copy(V(W / 2, L / 2, midH * 0.45)); }
+  if (which === 'ceil') { camera.position.copy(V(W * 0.5, L * 0.5 - 0.01, -L * 1.25)); controls.target.copy(V(W / 2, L / 2, midH)); }
+  if (which === 'top') { camera.position.copy(V(W / 2, L / 2 + 0.01, midH + L * 2)); controls.target.copy(V(W / 2, L / 2, 0)); }
+  controls.update();
+}
+$('vWalls').onclick = () => viewPreset('walls');
+$('vCeil').onclick = () => viewPreset('ceil');
+$('vTop').onclick = () => viewPreset('top');
+const toggle = (id, key) => { $(id).onclick = () => { show[key] = !show[key]; $(id).setAttribute('aria-pressed', String(show[key])); applyToggles(); }; };
+toggle('tPoles', 'poles'); toggle('tLabels', 'labels'); toggle('tCeil', 'ceil');
+function applyToggles() {
+  root.traverse((o) => { if (o.userData.poles) o.visible = show.poles; });
+  for (const sp of labelSprites) sp.visible = show.labels;
+  if (groups.R) groups.R.visible = show.ceil;
+}
+
+// fade walls between camera and room
+function setOpacity(g, op) {
+  g.traverse((o) => {
+    if (!o.material) return;
+    const base = o.isLineSegments ? 0.55 : 1;
+    o.material.opacity = base * op;
+    o.material.depthWrite = op > 0.5;
+  });
+  g.userData.faded = op < 0.5;
+}
+function fadeWalls() {
+  if (!groups.A) return;
+  const { W, L } = dims;
+  const c = camera.position; const x = c.x + W / 2, y = c.z + L / 2, z = c.y;
+  setOpacity(groups.A, y < 0 ? 0.08 : 1);
+  setOpacity(groups.B, y > L ? 0.08 : 1);
+  setOpacity(groups.C, x > W ? 0.08 : 1);
+  setOpacity(groups.D, x < 0 ? 0.08 : 1);
+  setOpacity(groups.R, z > Math.min(cfg.heightC, cfg.heightD) ? 0.1 : 1);
+  setOpacity(groups.floor, z < 0 ? 0.1 : 1);
+}
+
+// picking
+const ray = new THREE.Raycaster(); let down = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
+  const live = pickables.filter((m) => m.parent.visible && !m.parent.userData.faded);
+  const hit = ray.intersectObjects(live, false)[0];
+  selectPiece(hit ? hit.object.userData.piece : null, true);
+});
+
+function selectPiece(id, fromScene) {
+  selPiece = id;
+  for (const m of pickables) m.material.emissive.setHex(m.userData.piece === id ? 0x3a5f7a : 0x000000);
+  document.querySelectorAll('.sheet.hit').forEach((el) => el.classList.remove('hit'));
+  const r = current();
+  if (!id || !r) { showInfo(null); return; }
+  const info = r.pieceMap[id];
+  const card = $('sheet-' + info.plate.no);
+  if (card) { card.classList.add('hit'); if (fromScene) card.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  if (!fromScene) host.scrollIntoView({ block: 'nearest' });
+  showInfo(info);
+}
+function showInfo(info) {
+  const el = $('pinfo');
+  if (!info) { el.hidden = true; return; }
+  const p = info.piece;
+  el.hidden = false;
+  el.innerHTML = `<b>${p.id}</b> · ${sizeText(p)} cm${p.angled ? ' ' + t('angledNote') : ''}<br>${whereText(p)}<br>${t('cutFrom', { n: info.plate.no, t: info.plate.type === 'big' ? '120' : '60' })}`;
+}
+
+function resize() {
+  const w = host.clientWidth, hh = host.clientHeight;
+  renderer.setSize(w, hh, false); camera.aspect = w / Math.max(1, hh); camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(host); resize();
+renderer.setAnimationLoop(() => { controls.update(); fadeWalls(); renderer.render(scene, camera); });
+
+fillForm(); saveCfg(); compute();
+</script>
+
+</body>
+</html>
