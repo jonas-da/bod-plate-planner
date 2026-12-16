@@ -23,7 +23,7 @@ export const DEFAULT_CONFIG = {
   shortWallsButt: true,
   kgPerM2: 8.2,
   stock: {
-    big:   { label: '120', name: '12×1220×2390', width: 122, cover: 120, length: 239, price: null },
+    big:   { label: '120', name: '12×1220×2390', width: 122, cover: 120, length: 239, price: 349 }, // XL-BYGG Hellvik, Dec 2026
     small: { label: '60',  name: '12×620×2390',  width: 62,  cover: 60,  length: 239, price: null },
   },
   iterations: 2500,
@@ -281,7 +281,7 @@ export function evaluate(cfg, sc, decision) {
   let bestPack = null;
   for (const strat of ['small', 'large']) {
     const pk = pack(pieces, sc.types, cfg, strat);
-    const sc0 = packScore(cfg, pk);
+    const sc0 = packScore(cfg, pk, sc.types);
     if (!bestPack || lexLess(sc0, bestPack.score)) bestPack = { ...pk, score: sc0 };
   }
   const score = [bestPack.unplaced.length, ...bestPack.score, pieces.length];
@@ -290,9 +290,10 @@ export function evaluate(cfg, sc, decision) {
 
 function hasPrices(cfg, keys) { return keys.every((k) => Number.isFinite(cfg.stock[k].price) && cfg.stock[k].price > 0); }
 
-function packScore(cfg, pk) {
-  const keys = [...new Set(pk.plates.map((p) => p.type))];
-  const cost = hasPrices(cfg, ['big', 'small'].filter((k) => keys.includes(k)))
+// Score in kroner only when every plate type this option may buy has a price,
+// so solutions inside one option are never compared kroner-vs-m².
+function packScore(cfg, pk, types) {
+  const cost = hasPrices(cfg, types)
     ? sum(pk.plates.map((p) => cfg.stock[p.type].price))
     : sum(pk.plates.map((p) => p.cover * p.length)) / 1e4; // m² as fallback
   return [Math.round(cost * 100) / 100, pk.plates.length];

@@ -378,7 +378,8 @@ function mergeCfg(o) {
   if (!o || typeof o !== 'object') return c;
   for (const k of Object.keys(c)) {
     if (k === 'walls') for (const w of 'ABCD') { if (Array.isArray(o.walls?.[w])) c.walls[w] = o.walls[w].map(Number); }
-    else if (k === 'stock') for (const t of ['big', 'small']) Object.assign(c.stock[t], o.stock?.[t] || {});
+    // a saved empty price keeps the default price (so new default prices reach people with saved settings)
+    else if (k === 'stock') for (const t of ['big', 'small']) for (const [f, v] of Object.entries(o.stock?.[t] || {})) { if (v != null) c.stock[t][f] = v; }
     else if (o[k] !== undefined) c[k] = o[k];
   }
   return c;
@@ -479,9 +480,11 @@ function compute() {
 }
 
 function bestKey(rs) {
+  // compare in kroner only if every option has a cost; otherwise by bought area
+  const byCost = rs.every((r) => r.cost != null);
   let best = null;
   for (const r of rs) {
-    const k = [r.unplaced.length, r.cost ?? r.bought, r.plates.length, r.pieces.length];
+    const k = [r.unplaced.length, byCost ? r.cost : r.bought, r.plates.length, r.pieces.length];
     if (!best || lexLess(k, best.k)) best = { k, key: r.scenario.key };
   }
   return best.key;
